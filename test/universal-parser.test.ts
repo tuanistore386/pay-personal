@@ -667,6 +667,7 @@ describe('Universal Notification Parser HTTP API & Pipeline Integration', () => 
     };
 
     for (const payload of [
+      'ACB: TK 26420041 ( VND ) + 360,000 luc 20:57 08/12/2026. So du 43,914,325. GD: GHI NO AUTO8B3A8C4886',
       'ACB: TK 26420041(VND) + 360,000 luc 20:57 08/12/2026. So du 43,914,325. GD: 160925989257 0377733251 AUTO8B3A8C4886 GD 6342BIDVELQ4BYZI 081226-20:57:27',
       'ACB: TK 26420041(VND) + 360,000 luc 20:57 08/12/2026 So du 43,914,325. GD: 160925989257 0377733251 AUTO8B3A8C4886 GD 6342BIDVELQ4BYZI 081226-20:57:27',
       'ACB: TK 26420041(VND) + 360,000 luc 20:57 08/12/2026 So du 43,914,325 GD: 160925989257 0377733251 AUTO8B3A8C4886 GD 6342BIDVELQ4BYZI 081226-20:57:27',
@@ -681,6 +682,7 @@ describe('Universal Notification Parser HTTP API & Pipeline Integration', () => 
       expect(res.matched).toBe(true);
       expect(res.normalized.amount).toBe(360000);
       expect(res.normalized.balance).toBe(43914325);
+      expect(res.normalized.direction).toBe('IN');
       expect(res.normalized.account).toBe('26420041');
       expect(res.order_id).toBe('AUTO8B3A8C4886');
     }
@@ -1081,6 +1083,9 @@ describe('Universal Notification Parser HTTP API & Pipeline Integration', () => 
     expect(acc2Res.status).toBe('processed');
     expect(acc2Res.duplicate).toBe(false);
 
+    // The masked account must resolve uniquely, never just by comparing two suffixes.
+    await db.prepare(`INSERT INTO bank_accounts (bank_code, bank_bin, bank_name, account_number, account_holder)
+      VALUES ('TPB', '970423', 'TPBank', '69238681111', 'DEMO')`).run();
     // Same account (masked tail *1111) across another channel MUST still deduplicate cleanly
     const sameAccCrossChannel = await ingestUniversalPayload({
       db,

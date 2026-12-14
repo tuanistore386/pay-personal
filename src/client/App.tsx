@@ -1,5 +1,5 @@
 import { PreferencesContext } from './components/PreferencesPanel';
-import { defaults, enabled, pages, visibleShortcuts } from '../shared/preferences';
+import { defaults, enabled, menuPages, pages, visibleShortcuts } from '../shared/preferences';
 import { requestJson } from './api';
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
@@ -8,6 +8,8 @@ import {
   Inbox,
   Mail,
   HandCoins,
+  CreditCard,
+  Coins,
   Webhook,
   QrCode,
   Settings,
@@ -44,11 +46,8 @@ import { buildTransactionTtsPrompt } from '../shared/vn-speech';
 import { useReceivingAccounts } from './receiving-accounts';
 import { api, setOnUnauthorized, type AdminAuthMethod, type AdminPasswordSource } from './api';
 import { playTingTingSound, speakVietnamese, unlockAudioEngine } from './audio';
-import { BugReportModal } from './components/BugReportModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider, useToast } from './components/Toast';
-import { TransactionDetailDrawer } from './components/TransactionDetailDrawer';
-import { UpdateModal } from './components/UpdateModal';
 import {
   installGlobalErrorListeners,
   OPEN_BUG_REPORT_EVENT,
@@ -66,6 +65,16 @@ import { ThemePicker } from './theme';
 import { LoginView } from './views/LoginView';
 import { DashboardView } from './views/DashboardView';
 import type { SettingsSection } from './views/SettingsView';
+
+const TransactionDetailDrawer = lazy(() =>
+  import('./components/TransactionDetailDrawer').then((m) => ({ default: m.TransactionDetailDrawer })),
+);
+const UpdateModal = lazy(() =>
+  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal })),
+);
+const BugReportModal = lazy(() =>
+  import('./components/BugReportModal').then((m) => ({ default: m.BugReportModal })),
+);
 
 const TransactionsView = lazy(() =>
   import('./views/TransactionsView').then((m) => ({ default: m.TransactionsView })),
@@ -96,6 +105,10 @@ const MailboxView = lazy(() =>
   import('./views/MailboxView').then((m) => ({ default: m.MailboxView })),
 );
 const DebtsView = lazy(() => import('./views/DebtsView'));
+const CreditCardsView = lazy(() =>
+  import('./views/CreditCardsView').then((m) => ({ default: m.CreditCardsView })),
+);
+const PreciousAssetsView = lazy(() => import('./views/PreciousAssetsView'));
 const WebhooksView = lazy(() =>
   import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })),
 );
@@ -108,6 +121,9 @@ const PublicCheckoutView = lazy(() =>
 const PrivacyPolicyView = lazy(() =>
   import('./views/PrivacyPolicyView').then((m) => ({ default: m.PrivacyPolicyView })),
 );
+const NamedStaffView = lazy(() =>
+  import('./views/NamedStaffView').then((m) => ({ default: m.NamedStaffView })),
+);
 const StaffPortalView = lazy(() =>
   import('./views/StaffPortalView').then((m) => ({ default: m.StaffPortalView })),
 );
@@ -117,6 +133,23 @@ const McpControlView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
+
+// Keep a dialog mounted after first use: native close() restores focus and the
+// transaction drawer can reuse its short-lived account options on reopen.
+function DeferredDialog({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(open);
+  useEffect(() => {
+    if (open) setMounted(true);
+  }, [open]);
+  if (!mounted && !open) return null;
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<span className="sr-only" role="status">Đang mở hộp thoại…</span>}>
+        {children}
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
 
 function RouteFallback() {
   return (
@@ -142,6 +175,8 @@ export type ActiveTab =
   | 'parser'
   | 'mailbox'
   | 'debts'
+  | 'creditcards'
+  | 'precious'
   | 'webhooks'
   | 'mcp'
   | 'settings';
@@ -158,6 +193,8 @@ const VALID_TABS: readonly ActiveTab[] = [
   'parser',
   'mailbox',
   'debts',
+  'creditcards',
+  'precious',
   'webhooks',
   'mcp',
   'settings',
@@ -175,6 +212,8 @@ const TAB_META: Record<ActiveTab, { label: string; shortDesc: string }> = {
   parser: { label: 'Quy tắc tách tin', shortDesc: 'Tạo và kiểm tra quy tắc nhận biết giao dịch trong thông báo ngân hàng' },
   mailbox: { label: 'Hộp thư đến', shortDesc: 'Đọc lại email ngân hàng và thư xác nhận vừa gửi vào' },
   debts: { label: 'Sổ vay nợ', shortDesc: 'Theo dõi khoản cho vay, đi vay và lịch trả nợ' },
+  creditcards: { label: 'Thẻ tín dụng', shortDesc: 'Theo dõi hạn mức, kỳ sao kê và trả góp' },
+  precious: { label: 'Sổ tài sản', shortDesc: 'Ghi sổ vàng, bạc và ngoại tệ bằng tay' },
   webhooks: { label: 'Báo đơn tự động', shortDesc: 'Gửi báo đơn tự động và kết nối phần mềm bán hàng' },
   mcp: { label: 'Trợ lý AI quản lý', shortDesc: 'Cho phép trợ lý AI xem sổ thu chi, kiểm tra đơn & tạo mã QR' },
   settings: {
@@ -593,6 +632,8 @@ function WorkspaceShell() {
         { key: 'mailbox', label: 'Hộp thư đến', icon: <Mail size={16} strokeWidth={1.85} aria-hidden="true" /> },
         { key: 'debts', label: 'Sổ vay nợ', icon: <HandCoins size={16} strokeWidth={1.85} aria-hidden="true" /> },
         { key: 'webhooks', label: 'Báo đơn tự động', icon: <Webhook size={16} strokeWidth={1.85} aria-hidden="true" /> },
+        { key: 'creditcards', label: 'Thẻ tín dụng', icon: <CreditCard size={16} strokeWidth={1.85} aria-hidden="true" /> },
+        { key: 'precious', label: 'Sổ tài sản', icon: <Coins size={16} strokeWidth={1.85} aria-hidden="true" /> },
       ],
     },
     {
@@ -610,13 +651,27 @@ function WorkspaceShell() {
     },
   ];
 
+  const visible = menuPages(prefs);
+  const grouped = navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => visible.includes(item.key)),
+  })).filter((group) => group.items.length);
+  // Keep the familiar sections unless they would override the user's chosen order.
+  const items = grouped.flatMap((group) => group.items);
+  const menu = items.every((item, index) => item.key === visible[index])
+    ? grouped
+    : [{ label: 'Menu của bạn', items: items.sort((a, b) => visible.indexOf(a.key) - visible.indexOf(b.key)) }];
+  const labels = { ...pages };
+  for (const group of navGroups) {
+    for (const item of group.items) labels[item.key] = item.label;
+  }
   const quick = visibleShortcuts(prefs);
   const icons = new Map(navGroups.flatMap(group => group.items.map(item => [item.key, item.icon] as const)));
   const activeMeta = TAB_META[tab];
   const soundActive = voicePrefs.chimeEnabled || voicePrefs.voiceEnabled;
 
   return (
-    <PreferencesContext.Provider value={{prefs,update:setPrefs}}>
+    <PreferencesContext.Provider value={{ prefs, update: setPrefs, labels }}>
     <div className="app-shell">
       <a href="#main-workspace" className="skip-link">
         Chuyển tới nội dung chính
@@ -656,10 +711,10 @@ function WorkspaceShell() {
             <Smartphone size={16} aria-hidden="true" />
             <span>Chỉnh lối tắt</span>
           </button>
-          {navGroups.map((group) => (
+          {menu.map((group) => (
             <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
               <div className="nav-group-label">{group.label}</div>
-              {group.items.filter(item => enabled(prefs,item.key)).map((item) => {
+              {group.items.map((item) => {
                 const active = tab === item.key;
                 return (
                   <button
@@ -930,6 +985,8 @@ function WorkspaceShell() {
                 onOpenSettings={(section) => openSettings(section)}
               />
             )}
+            {tab === 'creditcards' && enabled(prefs, tab) && <CreditCardsView />}
+            {tab === 'precious' && enabled(prefs, tab) && <PreciousAssetsView />}
             {tab === 'webhooks' && <WebhooksView refreshTrigger={refreshTick} />}
             {tab === 'mcp' && (
               <McpControlView
@@ -983,35 +1040,41 @@ function WorkspaceShell() {
         </button>
       </nav>
 
-      <TransactionDetailDrawer
-        voiceAllowed={enabled(prefs, 'voice')}
-        transactionId={inspectTxId}
-        refreshTrigger={refreshTick}
-        onClose={() => setInspectTxId(null)}
-        onNavigate={navigate}
-        onPrintTransaction={enabled(prefs, 'billing') ? openPrintForTransaction : undefined}
-        onChanged={() => {
-          setRefreshTick((n) => n + 1);
-          setLastSyncClock(formatClock(new Date()));
-        }}
-      />
-      <UpdateModal
-        open={updateModalOpen}
-        status={versionStatus}
-        checking={checkingVersion}
-        onClose={() => setUpdateModalOpen(false)}
-        onCheckNow={() => void checkForUpdates(true)}
-        onDismissVersion={handleDismissUpdateVersion}
-      />
-      <BugReportModal
-        open={bugModalOpen}
-        initialContext={bugInitialContext}
-        activeTab={tab}
-        upstreamRepo={versionStatus?.upstream_repo}
-        realtimeStatus={realtimeStatus}
-        isOnline={pwa.isOnline}
-        onClose={() => setBugModalOpen(false)}
-      />
+      <DeferredDialog open={inspectTxId !== null}>
+        <TransactionDetailDrawer
+          voiceAllowed={enabled(prefs, 'voice')}
+          transactionId={inspectTxId}
+          refreshTrigger={refreshTick}
+          onClose={() => setInspectTxId(null)}
+          onNavigate={navigate}
+          onPrintTransaction={enabled(prefs, 'billing') ? openPrintForTransaction : undefined}
+          onChanged={() => {
+            setRefreshTick((n) => n + 1);
+            setLastSyncClock(formatClock(new Date()));
+          }}
+        />
+      </DeferredDialog>
+      <DeferredDialog open={updateModalOpen}>
+        <UpdateModal
+          open={updateModalOpen}
+          status={versionStatus}
+          checking={checkingVersion}
+          onClose={() => setUpdateModalOpen(false)}
+          onCheckNow={() => void checkForUpdates(true)}
+          onDismissVersion={handleDismissUpdateVersion}
+        />
+      </DeferredDialog>
+      <DeferredDialog open={bugModalOpen}>
+        <BugReportModal
+          open={bugModalOpen}
+          initialContext={bugInitialContext}
+          activeTab={tab}
+          upstreamRepo={versionStatus?.upstream_repo}
+          realtimeStatus={realtimeStatus}
+          isOnline={pwa.isOnline}
+          onClose={() => setBugModalOpen(false)}
+        />
+      </DeferredDialog>
     </div>
     </PreferencesContext.Provider>
   );
@@ -1052,6 +1115,10 @@ export default function App() {
         </Suspense>
       </ToastProvider>
     );
+  }
+
+  if (pathname === '/staff' || pathname === '/staff/') {
+    return <Suspense fallback={<RouteFallback />}><NamedStaffView /></Suspense>;
   }
 
   if (staffMatch) {
