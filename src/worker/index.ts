@@ -86,6 +86,7 @@ import {
   ensureSchema,
   expireDuePaymentLinks,
   exportTransactionsCsv,
+  formatErrorForLog,
   getDashboardSummary,
   getPublicPaymentLinkBySlug,
   getSettings,
@@ -218,7 +219,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://cdn.vietqr.io https://img.vietqr.io https://vietqr.net https://lh3.googleusercontent.com; media-src 'self' blob: data:; connect-src 'self' ws: wss: https://challenges.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://accounts.google.com; frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com; frame-ancestors 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'",
+    "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://cdn.vietqr.io https://img.vietqr.io https://vietqr.net https://lh3.googleusercontent.com; media-src 'self' blob: data:; connect-src 'self' ws: wss: https://challenges.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://accounts.google.com https://cloudflareinsights.com; frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com; frame-ancestors 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'",
 };
 
 class HttpError extends Error {
@@ -4038,7 +4039,7 @@ const worker = {
             : false;
         return await handleGptActionRequest(request, env, toolName, ctx, isSameOriginAdmin);
       } catch (err) {
-        console.error('[pay-personal] Unhandled GPT Action error:', err);
+        console.error('[pay-personal] Unhandled GPT Action error:', formatErrorForLog(err));
         return json({ ok: false, error: 'Internal GPT Action error' }, 500);
       }
     }
@@ -4054,7 +4055,7 @@ const worker = {
             : false;
         return await handleOauthRequest(request, env, isAdmin);
       } catch (err) {
-        console.error('[pay-personal] Unhandled OAuth error:', err);
+        console.error('[pay-personal] Unhandled OAuth error:', formatErrorForLog(err));
         return json({ error: 'server_error', error_description: 'Internal OAuth error' }, 500);
       }
     }
@@ -4066,7 +4067,7 @@ const worker = {
             : false;
         return await handleMcpRequest(request, env, ctx, isSameOriginAdmin);
       } catch (err) {
-        console.error('[pay-personal] Unhandled MCP error:', err);
+        console.error('[pay-personal] Unhandled MCP error:', formatErrorForLog(err));
         return json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal MCP error' } }, 500);
       }
     }
@@ -4082,7 +4083,7 @@ const worker = {
         if (err instanceof HttpError) {
           return json({ error: err.message }, err.status, err.extraHeaders);
         }
-        console.error('[pay-personal] Unhandled API error:', err);
+        console.error('[pay-personal] Unhandled API error:', formatErrorForLog(err));
         return json({ error: 'Lỗi máy chủ nội bộ' }, 500);
       }
     }

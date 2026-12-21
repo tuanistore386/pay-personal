@@ -1,7 +1,7 @@
 import { PreferencesContext } from './components/PreferencesPanel';
 import { defaults, enabled, menuPages, pages, visibleShortcuts } from '../shared/preferences';
 import { requestJson } from './api';
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ListOrdered,
@@ -52,6 +52,7 @@ import {
   installGlobalErrorListeners,
   OPEN_BUG_REPORT_EVENT,
   openBugReport,
+  recordClientError,
 } from './error-tracker';
 import {
   loadVoicePrefs,
@@ -243,10 +244,28 @@ function formatClock(date: Date): string {
   });
 }
 
+function LiveClock() {
+  const [clock, setClock] = useState(() => formatClock(new Date()));
+  useEffect(() => {
+    const update = () => {
+      if (!document.hidden) setClock(formatClock(new Date()));
+    };
+    const timer = window.setInterval(update, 1000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+  return <span className="runtime-clock mono">{clock}</span>;
+}
+
 function WorkspaceShell() {
   const [prefs, setPrefs] = useState(defaults);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [authCheckError, setAuthCheckError] = useState<string | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
+  const verifyingUnauthorizedRef = useRef(false);
   const [accessEmail, setAccessEmail] = useState<string | null>(null);
   const [authMethod, setAuthMethod] = useState<AdminAuthMethod | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -340,6 +359,7 @@ function WorkspaceShell() {
     if (!silent) setCheckingAuth(true);
     try {
       const res = await api.authMe();
+      setAuthCheckError(null);
       setPrefs(res.preferences ?? defaults);
       setAuthenticated(res.authenticated);
       setAccessEmail(res.access_email || null);
@@ -357,20 +377,55 @@ function WorkspaceShell() {
       );
       setRuntimeOnline(true);
       setLastSyncClock(formatClock(new Date()));
-    } catch {
-      setAuthenticated(false);
-      setAuthMethod(null);
-      setUserEmail(null);
+    } catch (err) {
       setRuntimeOnline(false);
+      setAuthCheckError(
+        err instanceof Error && err.message ? err.message : 'Không kết nối được máy chủ',
+      );
     } finally {
       if (!silent) setCheckingAuth(false);
     }
   }, []);
 
   useEffect(() => {
-    setOnUnauthorized(() => setAuthenticated(false));
+    let active = true;
+    setOnUnauthorized((failedPath) => {
+      recordClientError(
+        {
+          kind: 'runtime',
+          status: 401,
+          source: failedPath,
+          message: 'HTTP 401 Unauthorized',
+        },
+        false,
+      );
+      if (verifyingUnauthorizedRef.current) return;
+      verifyingUnauthorizedRef.current = true;
+      void api
+        .authMe()
+        .then((me) => {
+          if (!active) return;
+          setRuntimeOnline(true);
+          if (!me.authenticated) {
+            setAuthenticated(false);
+            setAuthMethod(null);
+            setUserEmail(null);
+            setAuthCheckError(null);
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setRuntimeOnline(false);
+        })
+        .finally(() => {
+          verifyingUnauthorizedRef.current = false;
+        });
+    });
     void checkSession();
-    return () => setOnUnauthorized(null);
+    return () => {
+      active = false;
+      setOnUnauthorized(null);
+    };
   }, [checkSession]);
 
   useEffect(() => {
@@ -589,6 +644,20 @@ function WorkspaceShell() {
           <div className="skeleton" style={{ width: 180, height: 22 }} />
           <div className="skeleton" style={{ width: '100%', height: 42, marginTop: 18 }} />
           <div className="skeleton" style={{ width: '76%', height: 16, marginTop: 12 }} />
+        </div>
+      </main>
+    );
+  }
+
+  if (!authenticated && authCheckError) {
+    return (
+      <main className="login-screen" aria-label="Lỗi kết nối máy chủ">
+        <div className="auth-loading-card" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <strong>Không thể kiểm tra phiên đăng nhập</strong>
+          <p className="panel-sub" style={{ margin: 0 }}>{authCheckError}</p>
+          <button type="button" className="btn btn-primary" onClick={() => void checkSession(false)}>
+            Thử lại
+          </button>
         </div>
       </main>
     );
@@ -827,9 +896,11 @@ function WorkspaceShell() {
             <div
               className={`runtime-pill${runtimeOnline ? ' is-online' : ' is-offline'}`}
               title={
-                realtimeStatus === 'live'
-                  ? 'Đang nhận thông báo tiền về trực tiếp'
-                  : 'Trạng thái kết nối máy chủ'
+                `${
+                  realtimeStatus === 'live'
+                    ? 'Đang nhận thông báo tiền về trực tiếp'
+                    : 'Trạng thái kết nối máy chủ'
+                } · Đồng bộ gần nhất: ${lastSyncClock}`
               }
             >
               <span className="status-dot" aria-hidden="true" />
@@ -837,7 +908,7 @@ function WorkspaceShell() {
                 {!runtimeOnline ? 'Mất kết nối' : realtimeStatus === 'live' ? 'Trực tiếp' : 'Đang hoạt động'}
               </span>
               {realtimeStatus === 'live' && <Radio size={12} aria-hidden="true" />}
-              <span className="runtime-clock mono">{lastSyncClock}</span>
+              <LiveClock />
             </div>
 
             {enabled(prefs, 'voice') && <button

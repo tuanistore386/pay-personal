@@ -13,7 +13,7 @@ Bạn có thể bật loa báo tiền về, lọc giao dịch theo thẻ, chốt
 
 **[Xem thử một nhánh](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/):** dự án đang dùng Wrangler `4.83.0`, chưa cấu hình [Worker Previews](https://developers.cloudflare.com/workers/previews/get-started/). Cần Wrangler từ `4.135.0` trong dự án, khối `previews`, D1 và khóa riêng cho bản thử. Giới hạn truy cập trước khi bật **Settings → Build → Branch control → Enable Preview Builds** trên Worker thử. Giữ nguyên nhánh và dữ liệu production.
 
-[Chạy thử](#chạy-thử-trên-máy) · [18 hướng dẫn tích hợp](docs/integrations/README.md) · [Cài đặt và vận hành](docs/setup-and-operations.md)
+[Chạy thử](#chạy-thử-trên-máy) · [19 hướng dẫn tích hợp](docs/integrations/README.md) · [Cài đặt và vận hành](docs/setup-and-operations.md)
 
 ## Xem giao diện
 
@@ -57,7 +57,7 @@ Trong ứng dụng, mở **Báo đơn tự động → Hướng dẫn tích hợ
 | Cài plugin trên cửa hàng thử | [WooCommerce](docs/integrations/woocommerce.md) · [LearnPress](docs/integrations/learnpress.md) · [Botble Shofy](docs/integrations/botble.md) · [NukeViet qua Wallet](docs/integrations/nukeviet.md) |
 | Đọc đơn hoặc hóa đơn, tự xác nhận trên hệ thống bán hàng | [Haravan](docs/integrations/haravan.md) · [Sapo Web](docs/integrations/sapo.md) · [Shopify](docs/integrations/shopify.md) · [Callio](docs/integrations/callio.md) · [HostBill](docs/integrations/hostbill.md) |
 | Gửi khoản thu một lần để cửa hàng khớp đơn | [LadiPage Ecom Store](docs/integrations/ladipage.md) |
-| Chuẩn bị môi trường và SDK, chưa có plugin | [EzyPlatform](docs/integrations/ezyplatform.md) |
+| Gửi webhook tương thích SePay vào EzyPayment, không cần plugin Pay Personal riêng | [EzyPlatform](docs/integrations/ezyplatform.md) |
 | Báo giao dịch, ghi bảng hoặc nhận thông báo trên điện thoại | [Telegram](docs/integrations/telegram.md) · [Lark](docs/integrations/lark.md) · [Google Sheets](docs/integrations/google-sheets.md) · [PWA và Web Push](docs/integrations/mobile.md) |
 | Nhận sự kiện trên máy chủ | [Webhook](docs/integrations/webhook.md) · [Laravel](docs/integrations/laravel.md) · [PHP và MySQL](docs/integrations/php-mysql.md) |
 
